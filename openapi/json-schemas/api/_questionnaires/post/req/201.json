@@ -56,6 +56,10 @@
                         },
                         "templateVersion": {
                             "$ref": "../../../../models/definitions/semver.json"
+                        },
+                        "oneLoginEmailEligible": {
+                            "type": "boolean",
+                            "description": "Enable One Login email support for this newly created application."
                         }
                     }
                 }

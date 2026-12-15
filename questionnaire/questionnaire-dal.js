@@ -290,7 +290,7 @@ function questionnaireDAL(spec) {
         let result;
         try {
             result = await db.query(
-                `SELECT id, created, modified, expires, submission_status, questionnaire -> 'answers' -> 'system' ->> 'external-id' AS "external_id" FROM questionnaire WHERE id = $1 AND questionnaire -> 'answers' -> 'owner' ->> 'owner-id' = $2`,
+                `SELECT id, created, modified, expires, submission_status, questionnaire -> 'answers' -> 'system' ->> 'external-id' AS "external_id", questionnaire -> 'answers' -> 'owner' -> 'one-login-email-eligible' AS "one_login_email_eligible", questionnaire -> 'answers' -> 'owner' ->> 'one-login-verified-email' AS "one_login_verified_email" FROM questionnaire WHERE id = $1 AND questionnaire -> 'answers' -> 'owner' ->> 'owner-id' = $2`,
                 [questionnaireId, ownerId]
             );
         } catch (err) {
