@@ -37,6 +37,14 @@
                                 },
                                 "external-id": {
                                     "$ref": "../../models/definitions/external-id.json"
+                                },
+                                "one-login-email-eligible": {
+                                    "type": "boolean",
+                                    "description": "Whether this application was created with One Login email support."
+                                },
+                                "one-login-verified-email": {
+                                    "type": ["string", "null"],
+                                    "description": "The email verified by One Login for the application owner, if available."
                                 }
                             }
                         }

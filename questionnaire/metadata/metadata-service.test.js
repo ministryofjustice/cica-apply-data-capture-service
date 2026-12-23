@@ -135,6 +135,28 @@ describe('Metadata Service', () => {
             });
         });
         describe('getMetadataByQuestionnaire', () => {
+            it('exposes application-scoped One Login email metadata', async () => {
+                const service = createMetadataService({
+                    apiVersion,
+                    ownerId,
+                    createQuestionnaireDAL: () => ({
+                        getQuestionnaireMetadataByOwner: async () => [
+                            {
+                                ...metadataByOwnerCollection[0],
+                                one_login_email_eligible: true,
+                                one_login_verified_email: 'verified@example.com'
+                            }
+                        ]
+                    })
+                });
+                const result = await service.getMetadataByQuestionnaire(validQuestionnaireId);
+                expect(result.data[0].attributes).toMatchObject({
+                    'one-login-email-eligible': true,
+                    'one-login-verified-email': 'verified@example.com'
+                });
+                expect(result.data[0].attributes).not.toHaveProperty('applying-for');
+            });
+
             it('Should get metadata filtered by questionnaireId and owner', async () => {
                 const expected = [
                     {

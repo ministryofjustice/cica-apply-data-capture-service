@@ -333,7 +333,7 @@ describe('questionnaire data access layer', () => {
 
     describe('getQuestionnaireMetadataByOwner', () => {
         const query =
-            "SELECT id, created, modified, expires, submission_status, questionnaire -> 'answers' -> 'system' ->> 'external-id' AS \"external_id\" FROM questionnaire WHERE id = $1 AND questionnaire -> 'answers' -> 'owner' ->> 'owner-id' = $2";
+            "SELECT id, created, modified, expires, submission_status, questionnaire -> 'answers' -> 'system' ->> 'external-id' AS \"external_id\", questionnaire -> 'answers' -> 'owner' -> 'one-login-email-eligible' AS \"one_login_email_eligible\", questionnaire -> 'answers' -> 'owner' ->> 'one-login-verified-email' AS \"one_login_verified_email\" FROM questionnaire WHERE id = $1 AND questionnaire -> 'answers' -> 'owner' ->> 'owner-id' = $2";
         it('Should run a get metadata query and filter by questionnaireId and owner', async () => {
             const questionnaireId = DB_QUERY_SUCCESS_QUESTIONNAIRE_ID;
             const questionnaireDAL = createQuestionnaireDAL({logger: jest.fn(), ownerId});

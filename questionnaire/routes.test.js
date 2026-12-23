@@ -155,6 +155,37 @@ describe('Openapi version 2023-05-17 validation', () => {
         'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJkYXRhLWNhcHR1cmUtc2VydmljZSIsImlzcyI6IiQuYXVkIiwianRpIjoiMTBjYmM3Y2MtOWQ4YS00ZmQwLTkzNGUtYzU4OTViYWIzMDdlIiwic3ViIjoiY3JvbmpvYiIsInNjb3BlIjoiY3JlYXRlOnN5c3RlbS1hbnN3ZXJzIGNyZWF0ZTpxdWVzdGlvbm5haXJlcyByZWFkOnF1ZXN0aW9ubmFpcmVzIHVwZGF0ZTpxdWVzdGlvbm5haXJlcyBkZWxldGU6cXVlc3Rpb25uYWlyZXMgcmVhZDpwcm9ncmVzcy1lbnRyaWVzIGFkbWluIiwiaWF0IjoxNjkxNDE4Nzg2fQ.08pWJBlgEc7EjCv6z8LbKXQTiE9Ga-az0v7fLiuvI5Y';
 
     describe('POST /questionnaires', () => {
+        it('accepts and forwards the One Login email eligibility flag', async () => {
+            const owner = {
+                id: 'urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6',
+                isAuthenticated: false
+            };
+            const response = await request(app)
+                .post('/api/questionnaires')
+                .set('Authorization', `Bearer ${token}`)
+                .set('Content-Type', 'application/vnd.api+json')
+                .set('Dcs-Api-Version', '2023-05-17')
+                .send({
+                    data: {
+                        type: 'questionnaires',
+                        attributes: {
+                            templateName: 'apply-for-compensation',
+                            owner,
+                            oneLoginEmailEligible: true
+                        }
+                    }
+                });
+            expect(response.statusCode).toBe(201);
+            expect(mockQuestionnaireService.createQuestionnaire).toHaveBeenCalledWith(
+                'apply-for-compensation',
+                owner,
+                undefined,
+                undefined,
+                undefined,
+                true
+            );
+        });
+
         it('should return status code 401 if bearer token is NOT valid', async () => {
             const response = await request(app)
                 .post('/api/questionnaires')
@@ -682,6 +713,30 @@ describe('Openapi version 2023-05-17 validation', () => {
         });
 
         describe('POST answers to the "owner" section', () => {
+            beforeEach(() => {
+                mockQuestionnaireService.updateExpiryForAuthenticatedOwner.mockClear();
+            });
+
+            it('returns the contact preference review metadata', async () => {
+                mockQuestionnaireService.createAnswers.mockReturnValueOnce({
+                    data: {type: 'answers', id: 'owner', attributes: {}},
+                    meta: {contactPreferenceReview: 'p-applicant-contact-preference'}
+                });
+                const response = await request(app)
+                    .post(
+                        '/api/questionnaires/285cb104-0c15-4a9c-9840-cb1007f098fb/sections/owner/answers'
+                    )
+                    .set('Authorization', `Bearer ${token}`)
+                    .set('Content-Type', 'application/vnd.api+json')
+                    .set('On-Behalf-Of', 'urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6')
+                    .set('Dcs-Api-Version', '2023-05-17')
+                    .send({data: {type: 'answers', attributes: {}}});
+                expect(response.statusCode).toBe(201);
+                expect(response.body.meta.contactPreferenceReview).toBe(
+                    'p-applicant-contact-preference'
+                );
+            });
+
             it('should perform actions specific to the "owner" section', async () => {
                 const response = await request(app)
                     .post(

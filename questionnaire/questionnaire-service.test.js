@@ -270,6 +270,29 @@ describe('Questionnaire Service', () => {
                 );
             });
 
+            it('records One Login email eligibility only when requested at creation', async () => {
+                await questionnaireService.createQuestionnaire(
+                    templatename,
+                    ownerData,
+                    undefined,
+                    undefined,
+                    undefined,
+                    true
+                );
+                expect(mockDalService.createQuestionnaire).toHaveBeenCalledWith(
+                    expect.any(String),
+                    expect.objectContaining({
+                        answers: {
+                            owner: {
+                                'owner-id': ownerId,
+                                'is-authenticated': false,
+                                'one-login-email-eligible': true
+                            }
+                        }
+                    })
+                );
+            });
+
             it('Should set origin data in the answers if it is included', async () => {
                 await questionnaireService.createQuestionnaire(templatename, ownerData, originData);
 

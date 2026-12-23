@@ -63,7 +63,9 @@ function createMetadataService({
                     modified: data.modified,
                     'submission-status': data.submission_status,
                     expires: data.expires,
-                    'external-id': data.external_id
+                    'external-id': data.external_id,
+                    'one-login-email-eligible': data.one_login_email_eligible === true,
+                    'one-login-verified-email': data.one_login_verified_email || null
                 }
             };
         });

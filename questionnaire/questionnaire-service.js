@@ -16,6 +16,46 @@ const createTaskListService = require('./task-list/task-list-service');
 const getProgress = require('./utils/getProgressArray');
 const normaliseAnswers = require('./utils/normaliseAnswers');
 
+const correspondenceFields = ['applicant', 'mainapplicant', 'rep'].flatMap(role => {
+    const email = role === 'rep' ? 'q-rep-email-address' : `q-${role}-enter-your-email-address`;
+    return [
+        {
+            section: `p-${role}-contact-preference`,
+            preference: `q-${role}-contact-preference`,
+            phone:
+                role === 'rep' ? 'q-rep-telephone-number' : `q-${role}-enter-your-telephone-number`,
+            phoneSection:
+                role === 'rep' ? 'p-rep-telephone-number' : `p-${role}-enter-your-telephone-number`,
+            email
+        },
+        {
+            section: role === 'rep' ? 'p-rep-email-address' : `p-${role}-enter-your-email-address`,
+            email
+        }
+    ];
+});
+
+function getPhoneToPreserve(questionnaire, fields) {
+    const previous = questionnaire.answers[fields.section];
+    if (previous?.[fields.preference] !== 'T' || !previous[fields.phone]) {
+        return undefined;
+    }
+    return previous[fields.phone];
+}
+
+function preservePhone(questionnaire, fields, phone) {
+    if (!phone) {
+        return;
+    }
+    const phoneAnswers = {[fields.phone]: phone};
+    if (getProgress(questionnaire).includes(fields.phoneSection)) {
+        questionnaire.answers[fields.phoneSection] = phoneAnswers;
+    } else {
+        questionnaire.retractedAnswers = questionnaire.retractedAnswers || {};
+        questionnaire.retractedAnswers[fields.phoneSection] = phoneAnswers;
+    }
+}
+
 const defaults = {};
 defaults.createQuestionnaireDAL = require('./questionnaire-dal');
 
@@ -68,7 +108,8 @@ function createQuestionnaireService({
         ownerData,
         originData,
         externalData,
-        templateVersion
+        templateVersion,
+        oneLoginEmailEligible = false
     ) {
         const templateAsJson = await templateService.getTemplateAsJson(
             templateName,
@@ -94,6 +135,10 @@ function createQuestionnaireService({
                 'is-authenticated': ownerData.isAuthenticated
             }
         };
+
+        if (oneLoginEmailEligible) {
+            questionnaire.answers.owner['one-login-email-eligible'] = true;
+        }
 
         if (originData) {
             questionnaire.answers.origin = {
@@ -228,6 +273,17 @@ function createQuestionnaireService({
             // 1 - get questionnaire instance
             const questionnaireDefinition = await getQuestionnaire(questionnaireId);
 
+            const {owner} = questionnaireDefinition.answers;
+            const eligible = owner?.['one-login-email-eligible'] === true;
+            if (sectionId === 'owner') {
+                delete normalisedAnswers['one-login-email-eligible'];
+                if (eligible) {
+                    normalisedAnswers['one-login-email-eligible'] = true;
+                } else {
+                    delete normalisedAnswers['one-login-verified-email'];
+                }
+            }
+
             // 2 - is the section allowed to be posted to e.g. is it in their progress
             const qRouter = router(questionnaireDefinition);
             const sectionDetails = getSection(sectionId, qRouter);
@@ -237,7 +293,37 @@ function createQuestionnaireService({
                 questionnaireDefinition
             });
             const section = questionnaire.getSection(sectionDetails.id);
-            const sectionSchema = section.getSchema();
+            let sectionSchema = section.getSchema();
+            if (sectionId === 'owner') {
+                sectionSchema = JSON.parse(JSON.stringify(sectionSchema));
+                sectionSchema.properties['one-login-verified-email'] = {
+                    type: 'string',
+                    format: 'email',
+                    maxLength: 256
+                };
+            }
+            const fields = correspondenceFields.find(field => field.section === sectionId);
+            const verifiedEmail = eligible && owner['one-login-verified-email'];
+            const emailOnly =
+                fields?.preference &&
+                eligible &&
+                owner['is-authenticated'] === true &&
+                questionnaireDefinition.sections[sectionId].schema.options?.oneLoginEmailOnly ===
+                    true;
+            if (emailOnly) {
+                delete normalisedAnswers[fields.phone];
+                normalisedAnswers[fields.preference] = 'E';
+                delete normalisedAnswers[fields.email];
+            }
+            if (
+                fields &&
+                verifiedEmail &&
+                (!fields.preference || normalisedAnswers[fields.preference] === 'E')
+            ) {
+                normalisedAnswers[fields.email] = verifiedEmail;
+                sectionSchema = JSON.parse(JSON.stringify(sectionSchema));
+                sectionSchema.properties[fields.email].maxLength = 256;
+            }
 
             const validate = ajv.compile(sectionSchema);
             // The AJV validate function coerces the answers and mutates the answers object
@@ -261,13 +347,66 @@ function createQuestionnaireService({
             // 4 - If we're here all is good
             // Pass the answers to the router which will update the context (questionnaire) with these answers.
             let answeredQuestionnaire;
+            let contactPreferenceReview;
             if (sectionDetails.id === 'owner') {
                 const currentSection = qRouter.current();
+                let reviews = [];
+                if (eligible && coercedAnswers['is-authenticated']) {
+                    const progress = getProgress(currentSection.context);
+                    reviews = correspondenceFields.filter(field => {
+                        const preference =
+                            currentSection.context.answers[field.section]?.[field.preference];
+                        return (
+                            field.preference &&
+                            progress.includes(field.section) &&
+                            currentSection.context.sections[field.section]?.schema?.options
+                                ?.oneLoginEmailOnly === true &&
+                            (preference === 'P' || preference === 'T')
+                        );
+                    });
+                }
                 currentSection.context.answers[sectionDetails.id] = coercedAnswers;
-                answeredQuestionnaire = currentSection.context;
+                let updatedContext = currentSection.context;
+                reviews.forEach(reviewFields => {
+                    if (
+                        !coercedAnswers['one-login-verified-email'] ||
+                        !getProgress(updatedContext).includes(reviewFields.section)
+                    ) {
+                        return;
+                    }
+                    const phone = getPhoneToPreserve(updatedContext, reviewFields);
+                    const changed = router(updatedContext).next(
+                        {
+                            [reviewFields.preference]: 'E',
+                            [reviewFields.email]: coercedAnswers['one-login-verified-email']
+                        },
+                        reviewFields.section
+                    );
+                    if (!changed) {
+                        throw new VError('Unable to update contact preference');
+                    }
+                    updatedContext = changed.context;
+                    preservePhone(updatedContext, reviewFields, phone);
+                });
+                contactPreferenceReview = reviews.find(field =>
+                    getProgress(updatedContext).includes(field.section)
+                )?.section;
+                if (eligible && coercedAnswers['one-login-verified-email']) {
+                    correspondenceFields.forEach(field => {
+                        const contact = updatedContext.answers[field.section];
+                        if (contact && (!field.preference || contact[field.preference] === 'E')) {
+                            contact[field.email] = coercedAnswers['one-login-verified-email'];
+                        }
+                    });
+                }
+                answeredQuestionnaire = updatedContext;
             } else {
+                const phoneToPreserve = emailOnly
+                    ? getPhoneToPreserve(questionnaireDefinition, fields)
+                    : undefined;
                 const nextSection = qRouter.next(coercedAnswers, sectionDetails.id);
                 answeredQuestionnaire = nextSection.context;
+                preservePhone(answeredQuestionnaire, fields, phoneToPreserve);
             }
 
             // Store the updated questionnaire object
@@ -281,6 +420,9 @@ function createQuestionnaireService({
                     pageContext: sectionSchema.options?.pageContext
                 }
             };
+            if (contactPreferenceReview) {
+                answerResource.meta = {contactPreferenceReview};
+            }
         } catch (err) {
             // re-throw for the moment
             // central error handler will collect it
